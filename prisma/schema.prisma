@@ -1,0 +1,445 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Core ─────────────────────────────────────────────────────────────────────
+
+model Club {
+  id                   String    @id @default(cuid())
+  slug                 String    @unique
+  name                 String
+  fullName             String
+  logoUrl              String?
+  heroVideoMuxId       String?
+  heroImageUrl         String?
+  tagline              String?
+  customDomain         String?   @unique
+  ga4MeasurementId     String?
+  lastContentUpdatedAt DateTime?
+  isActive             Boolean   @default(true)
+  storageQuotaGb       Int       @default(10)
+  address              String?
+  email                String?
+  phone                String?
+  foundedYear          Int?
+  websiteColor         String    @default("#1a56db")
+  // Governance
+  affiliatedUnit       String?
+  registrationNumber   String?
+  nationalBody         String?
+  constitutionUrl      String?
+  wadaComplianceText   String?
+  ageFraudMeasuresText String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  memberships      ClubMembership[]
+  adminPermissions AdminPermission[]
+  contentBlocks    ContentBlock[]
+  changeLogs       ChangeLog[]
+  financialRecords FinancialRecord[]
+  fundsReceived    FundsReceived[]
+  selectionEvents  SelectionEvent[]
+  notifications    Notification[]
+  officialBearers  OfficialBearer[]
+  nationalAthletes NationalAthlete[]
+  formSchemas      FormSchema[]
+
+  @@map("clubs")
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  displayName  String
+  avatarUrl    String?
+  authProvider AuthProvider @default(EMAIL)
+  passwordHash String?
+  isVerified   Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  memberships         ClubMembership[]
+  adminPermissions    AdminPermission[]
+  contentBlockUpdates ContentBlock[]
+  changeLogs          ChangeLog[]
+  financialUpdates    FinancialRecord[]
+  formSubmissions     FormSubmission[]
+  reviewedSubmissions FormSubmission[]   @relation("reviewer")
+  formSchemas         FormSchema[]
+  notificationsCreated Notification[]   @relation("notificationCreator")
+  userNotifications   UserNotification[]
+  selectedAthletes    SelectedAthlete[]
+  membershipCards     MembershipCard[]
+  officialBearers     OfficialBearer[]
+  nationalAthletes    NationalAthlete[]
+
+  @@map("users")
+}
+
+enum AuthProvider {
+  EMAIL
+  GOOGLE
+}
+
+model ClubMembership {
+  id               String     @id @default(cuid())
+  clubId           String
+  userId           String
+  role             MemberRole @default(PLAYER)
+  grantedById      String?
+  grantedAt        DateTime   @default(now())
+  isActive         Boolean    @default(true)
+  selectionEventId String?
+
+  club           Club            @relation(fields: [clubId], references: [id])
+  user           User            @relation(fields: [userId], references: [id])
+  selectionEvent SelectionEvent? @relation(fields: [selectionEventId], references: [id])
+
+  @@unique([clubId, userId])
+  @@map("club_memberships")
+}
+
+enum MemberRole {
+  ADMIN
+  PLAYER
+  SELECTED_PLAYER
+}
+
+model AdminPermission {
+  id          String   @id @default(cuid())
+  clubId      String
+  email       String
+  grantedById String?
+  grantedAt   DateTime @default(now())
+  isActive    Boolean  @default(true)
+
+  club      Club  @relation(fields: [clubId], references: [id])
+  grantedBy User? @relation(fields: [grantedById], references: [id])
+
+  @@unique([clubId, email])
+  @@map("admin_permissions")
+}
+
+// ─── Content ──────────────────────────────────────────────────────────────────
+
+model ContentBlock {
+  id          String      @id @default(cuid())
+  clubId      String
+  page        SitePage
+  sectionKey  String
+  contentType ContentType @default(TEXT)
+  value       String      @db.Text
+  version     Int         @default(1)
+  updatedAt   DateTime    @updatedAt
+  updatedById String?
+
+  club      Club  @relation(fields: [clubId], references: [id])
+  updatedBy User? @relation(fields: [updatedById], references: [id])
+
+  @@unique([clubId, page, sectionKey])
+  @@map("content_blocks")
+}
+
+enum SitePage {
+  HOME
+  FINANCIAL
+  SELECTION
+  GOVERNANCE
+  LOGIN
+}
+
+enum ContentType {
+  TEXT
+  RICHTEXT
+  IMAGE_URL
+  VIDEO_ID
+  JSON
+}
+
+model ChangeLog {
+  id            String       @id @default(cuid())
+  clubId        String
+  entityType    String
+  entityId      String
+  action        ChangeAction
+  diff          Json
+  performedById String
+  performedAt   DateTime     @default(now())
+
+  club        Club @relation(fields: [clubId], references: [id])
+  performedBy User @relation(fields: [performedById], references: [id])
+
+  @@index([clubId, performedAt])
+  @@map("change_logs")
+}
+
+enum ChangeAction {
+  CREATE
+  UPDATE
+  DELETE
+  PUBLISH
+}
+
+// ─── Financial ────────────────────────────────────────────────────────────────
+
+model FinancialRecord {
+  id          String        @id @default(cuid())
+  clubId      String
+  fiscalYear  String
+  recordType  FinancialType
+  data        Json
+  documentUrl String?
+  isPublished Boolean       @default(false)
+  publishedAt DateTime?
+  updatedAt   DateTime      @updatedAt
+  updatedById String?
+
+  club      Club  @relation(fields: [clubId], references: [id])
+  updatedBy User? @relation(fields: [updatedById], references: [id])
+
+  @@index([clubId, fiscalYear])
+  @@map("financial_records")
+}
+
+enum FinancialType {
+  BALANCE_SHEET
+  INCOME_EXPENDITURE
+  FUNDS_RECEIVED
+}
+
+model FundsReceived {
+  id           String   @id @default(cuid())
+  clubId       String
+  fiscalYear   String
+  amount       Decimal  @db.Decimal(14, 2)
+  currency     String   @default("INR")
+  source       String
+  dateReceived DateTime
+  notes        String?
+
+  club Club @relation(fields: [clubId], references: [id])
+
+  @@map("funds_received")
+}
+
+// ─── Selection & Events ───────────────────────────────────────────────────────
+
+model SelectionEvent {
+  id                     String      @id @default(cuid())
+  clubId                 String
+  title                  String
+  eventType              EventType   @default(SELECTION_TRIAL)
+  description            String      @db.Text
+  selectionCriteria      String?     @db.Text
+  trialDate              DateTime?
+  trialVenue             String?
+  trialVenueAddress      String?
+  eventStartDate         DateTime
+  eventEndDate           DateTime
+  announcedAt            DateTime    @default(now())
+  deadline               DateTime?
+  status                 EventStatus @default(DRAFT)
+  coverImageUrl          String?
+  isConcluded            Boolean     @default(false)
+  concludedAt            DateTime?
+  expenditurePublishedAt DateTime?
+  formSchemaId           String?
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+
+  club             Club             @relation(fields: [clubId], references: [id])
+  formSchema       FormSchema?      @relation(fields: [formSchemaId], references: [id])
+  submissions      FormSubmission[]
+  selectedAthletes SelectedAthlete[]
+  memberships      ClubMembership[]
+
+  @@index([clubId, status])
+  @@map("selection_events")
+}
+
+enum EventType {
+  SELECTION_TRIAL
+  COMPETITION
+  TRAINING_CAMP
+  OTHER
+}
+
+enum EventStatus {
+  DRAFT
+  OPEN
+  CLOSED
+  COMPLETED
+}
+
+model FormSchema {
+  id          String   @id @default(cuid())
+  clubId      String
+  name        String
+  fields      Json
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  createdById String
+
+  club        Club             @relation(fields: [clubId], references: [id])
+  createdBy   User             @relation(fields: [createdById], references: [id])
+  events      SelectionEvent[]
+  submissions FormSubmission[]
+
+  @@map("form_schemas")
+}
+
+model FormSubmission {
+  id           String           @id @default(cuid())
+  clubId       String
+  eventId      String
+  userId       String
+  formSchemaId String
+  data         Json
+  status       SubmissionStatus @default(PENDING)
+  reviewedById String?
+  reviewedAt   DateTime?
+  reviewNotes  String?
+  submittedAt  DateTime         @default(now())
+  attachments  Json             @default("[]")
+
+  event      SelectionEvent @relation(fields: [eventId], references: [id])
+  user       User           @relation(fields: [userId], references: [id])
+  formSchema FormSchema     @relation(fields: [formSchemaId], references: [id])
+  reviewer   User?          @relation("reviewer", fields: [reviewedById], references: [id])
+
+  @@unique([eventId, userId])
+  @@index([clubId, eventId, status])
+  @@map("form_submissions")
+}
+
+enum SubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WAITLISTED
+}
+
+model SelectedAthlete {
+  id               String      @id @default(cuid())
+  clubId           String
+  eventId          String
+  userId           String
+  role             AthleteRole @default(ATHLETE)
+  idCardNumber     String?
+  idCardValidity   DateTime?
+  airfareInr       Decimal?    @db.Decimal(12, 2)
+  boardingInr      Decimal?    @db.Decimal(12, 2)
+  lodgingInr       Decimal?    @db.Decimal(12, 2)
+  daInr            Decimal?    @db.Decimal(12, 2)
+  otherInr         Decimal?    @db.Decimal(12, 2)
+  expenditureNotes String?
+
+  event SelectionEvent @relation(fields: [eventId], references: [id])
+  user  User           @relation(fields: [userId], references: [id])
+
+  @@unique([eventId, userId])
+  @@map("selected_athletes")
+}
+
+enum AthleteRole {
+  ATHLETE
+  SUPPORT_STAFF
+  OFFICIAL
+}
+
+// ─── Notifications ────────────────────────────────────────────────────────────
+
+model Notification {
+  id          String             @id @default(cuid())
+  clubId      String
+  target      NotificationTarget @default(ALL_PLAYERS)
+  title       String
+  body        String             @db.Text
+  createdAt   DateTime           @default(now())
+  createdById String
+
+  club              Club               @relation(fields: [clubId], references: [id])
+  createdBy         User               @relation("notificationCreator", fields: [createdById], references: [id])
+  userNotifications UserNotification[]
+
+  @@map("notifications")
+}
+
+enum NotificationTarget {
+  ALL_PLAYERS
+  SELECTED_PLAYERS
+  SPECIFIC_USER
+}
+
+model UserNotification {
+  id             String    @id @default(cuid())
+  userId         String
+  notificationId String
+  isRead         Boolean   @default(false)
+  readAt         DateTime?
+
+  user         User         @relation(fields: [userId], references: [id])
+  notification Notification @relation(fields: [notificationId], references: [id])
+
+  @@unique([userId, notificationId])
+  @@map("user_notifications")
+}
+
+// ─── Governance ───────────────────────────────────────────────────────────────
+
+model OfficialBearer {
+  id        String    @id @default(cuid())
+  clubId    String
+  name      String
+  role      String
+  termStart DateTime
+  termEnd   DateTime?
+  email     String?
+  phone     String?
+  avatarUrl String?
+  isCurrent Boolean   @default(true)
+  userId    String?
+
+  club Club  @relation(fields: [clubId], references: [id])
+  user User? @relation(fields: [userId], references: [id])
+
+  @@map("official_bearers")
+}
+
+model NationalAthlete {
+  id             String   @id @default(cuid())
+  clubId         String
+  userId         String?
+  name           String
+  idCardNumber   String
+  idCardValidity DateTime
+  sport          String
+  isActive       Boolean  @default(true)
+  achievements   String?
+
+  club Club  @relation(fields: [clubId], references: [id])
+  user User? @relation(fields: [userId], references: [id])
+
+  @@map("national_athletes")
+}
+
+model MembershipCard {
+  id         String   @id @default(cuid())
+  clubId     String
+  userId     String
+  cardNumber String   @unique
+  issuedAt   DateTime @default(now())
+  validUntil DateTime
+  cardData   Json
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([clubId, userId])
+  @@map("membership_cards")
+}
